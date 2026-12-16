@@ -1,4 +1,4 @@
-"""Claude client, plan generation, and plan validation (Spec 05)."""
+"""Claude client and plan validation (Specs 05, 09)."""
 import json
 import os
 import re
@@ -25,6 +25,9 @@ class PlanInvalid(Exception):
         self.violations = violations
 
 
+usage_sink = None  # set by the app: callable(purpose, model, input_tokens, output_tokens)
+
+
 class ClaudeClient:
     """Thin streaming wrapper; the only network egress in the app."""
 
@@ -32,28 +35,53 @@ class ClaudeClient:
         import anthropic
         self._c = anthropic.Anthropic(api_key=api_key)
 
-    def complete_json(self, system: str, user: str, tool: dict, max_tokens: int = 24000, on_progress=None) -> dict:
-        """Force a tool call so the API returns structured input (never hand-parsed text)."""
-        n = 0
+    def complete_json(self, system: str, user: str, tool: dict, max_tokens: int = 24000, on_progress=None, effort: str = "medium", images=None) -> dict:
+        """Structured output: the API constrains the reply to the schema (forced tool_choice is rejected on this model)."""
+        parts: list[str] = []
+        size = 0
         try:
-            with self._c.messages.stream(model=config.ai_model(), max_tokens=max_tokens, system=system,
-                                         messages=[{"role": "user", "content": user}], tools=[tool],
-                                         tool_choice={"type": "tool", "name": tool["name"]}) as stream:
-                for ev in stream:
-                    delta = getattr(ev, "delta", None)
-                    if getattr(ev, "type", "") == "content_block_delta" and getattr(delta, "type", "") == "input_json_delta":
-                        n += len(delta.partial_json)
-                        if on_progress:
-                            on_progress(n)
+            with self._c.messages.stream(
+                model=config.ai_model(), max_tokens=max_tokens, system=system,
+                messages=[{"role": "user", "content": [
+                    *[({"type": "document", "source": {"type": "base64", "media_type": mt, "data": b64}} if mt == "application/pdf"
+                       else {"type": "image", "source": {"type": "base64", "media_type": mt, "data": b64}}) for mt, b64 in (images or [])],
+                    {"type": "text", "text": user}]}],
+                output_config={"effort": effort, "format": {"type": "json_schema", "schema": strict_schema(tool["input_schema"])}},
+            ) as stream:
+                for chunk in stream.text_stream:
+                    parts.append(chunk)
+                    size += len(chunk)
+                    if on_progress:
+                        on_progress(size)
                 msg = stream.get_final_message()
         except Exception as e:  # network, auth, rate limit
             raise AIError(f"{type(e).__name__}: {e}") from e
+        u = getattr(msg, "usage", None)
+        if usage_sink and u is not None:
+            try:
+                usage_sink(tool["name"], config.ai_model(), u.input_tokens, u.output_tokens)
+            except Exception:  # metering must never break a request
+                pass
         if msg.stop_reason == "max_tokens":
             raise AIError("the reply hit the output token limit and was cut off; try again")
-        for blk in msg.content:
-            if getattr(blk, "type", "") == "tool_use":
-                return blk.input
-        raise AIError("the model did not return the requested structured output")
+        if msg.stop_reason == "refusal":
+            raise AIError("the model declined this request")
+        try:
+            return json.loads("".join(parts))
+        except ValueError as e:
+            raise AIError(f"the model returned malformed JSON despite the schema: {e}") from e
+
+
+def strict_schema(node):
+    """Structured outputs require additionalProperties:false on every object."""
+    if isinstance(node, dict):
+        out = {k: strict_schema(v) for k, v in node.items()}
+        if out.get("type") == "object":
+            out["additionalProperties"] = False
+        return out
+    if isinstance(node, list):
+        return [strict_schema(x) for x in node]
+    return node
 
 
 def default_client() -> ClaudeClient:
@@ -68,37 +96,6 @@ def extract_json(text: str) -> dict:
     if i < 0 or j <= i:
         raise ValueError("no JSON object in model output")
     return json.loads(text[i:j + 1])
-
-
-_BLOCK = {"type": "object", "properties": {"topic": {"type": "string"}, "resource": {"type": "string"},
-          "count": {"type": "integer"}, "timed": {"type": "boolean"}, "done_when": {"type": "string"}},
-          "required": ["topic", "resource", "count", "timed", "done_when"]}
-DAY_SCHEMA = {"type": "object", "properties": {"date": {"type": "string", "description": "YYYY-MM-DD"},
-              "kind": {"type": "string", "enum": sorted(KINDS)}, "minutes": {"type": "integer"},
-              "blocks": {"type": "array", "items": _BLOCK}}, "required": ["date", "kind", "minutes", "blocks"]}
-PLAN_TOOL = {"name": "submit_plan", "description": "Submit the complete week-by-week GRE plan.",
-             "input_schema": {"type": "object", "properties": {
-                 "generated_for": {"type": "string"}, "assumptions": {"type": "array", "items": {"type": "string"}},
-                 "weeks": {"type": "array", "items": {"type": "object", "properties": {
-                     "start": {"type": "string", "description": "a Monday, YYYY-MM-DD"}, "theme": {"type": "string"},
-                     "check_band": {"type": "string"}, "days": {"type": "array", "items": DAY_SCHEMA}},
-                     "required": ["start", "theme", "check_band", "days"]}},
-                 "milestones": {"type": "array", "items": {"type": "object", "properties": {
-                     "date": {"type": "string"}, "rule": {"type": "string"}}, "required": ["date", "rule"]}},
-                 "contingency": {"type": "string"}},
-                 "required": ["generated_for", "assumptions", "weeks", "milestones", "contingency"]}}
-SCHEMA_HELP = "Submit the finished plan by calling the submit_plan tool."
-
-PLAN_RULES = """You are a GRE coach writing a week-by-week plan. Hard rules:
-- Include every calendar date from the start date through the test date, each exactly once.
-- Weekday days of kind study or check total exactly 60 minutes. Study days on any day are at most 60 minutes.
-- Full practice tests (kind practice_test, up to 240 minutes) only on Saturday or Sunday; schedule at least two before the test date, none in the final 3 days.
-- Final 3 days before the test are kind taper (30 minutes or less); the test date is kind rest.
-- Every block names a real official or established resource and section (ETS POWERPREP, ETS Official Guide, GregMat, Manhattan Prep). Never invent or generate practice questions.
-- Sequence quant topics by likely point yield for the learner's level and error patterns; include pacing drills, a weekly timed mini-check with a target band, and test-week logistics.
-- Be realistic, not optimistic: give honest bands, and name what would change them. Follow the learner's schedule constraints and disruptions (moves, on-call weeks) from the profile.
-- Keep the JSON compact: at most 2 blocks per day, terse strings (under 15 words each), no whitespace padding. A long reply is slow.
-- Put assumptions you made in `assumptions`. """ + SCHEMA_HELP
 
 
 def validate_day(day: dict, test_date: date) -> list[str]:
@@ -127,6 +124,15 @@ def validate_day(day: dict, test_date: date) -> list[str]:
     if not isinstance(day.get("blocks"), list):
         v.append(f"{tag}: blocks must be a list")
         return v
+    mins_list = [b.get("minutes") for b in day["blocks"] if isinstance(b, dict)]
+    if mins_list and all(isinstance(m, int) for m in mins_list):  # time-boxed blocks (Spec 11)
+        total = sum(mins_list)
+        if kind in ("study", "check") and total != mins:
+            v.append(f"{tag}: blocks total {total} minutes but the day is {mins}")
+        elif kind == "practice_test" and not mins - 15 <= total <= mins:
+            v.append(f"{tag}: blocks total {total} minutes but the day is {mins}")
+        elif kind == "taper" and total > mins:
+            v.append(f"{tag}: taper blocks total {total} minutes, over {mins}")
     for b in day["blocks"]:
         if not isinstance(b, dict) or not str(b.get("topic", "")).strip() or not str(b.get("resource", "")).strip():
             v.append(f"{tag}: every block needs topic and resource")
@@ -164,33 +170,3 @@ def validate_plan(plan: dict, start: date, test_date: date) -> list[str]:
         if k not in plan:
             v.append(f"missing {k}")
     return v
-
-
-def build_plan_prompt(profile_md: str, today: date, test_date: date) -> tuple[str, str]:
-    user = (f"Today is {today.isoformat()} ({today.strftime('%A')}). The test date is {test_date.isoformat()}. "
-            f"Plan from {today.isoformat()} through {test_date.isoformat()}.\n\nLEARNER PROFILE (markdown):\n\n{profile_md}")
-    return PLAN_RULES, user
-
-
-def generate_plan(conn: sqlite3.Connection, client, today: date | None = None, on_progress=None) -> dict:
-    today = today or date.today()
-    p = conn.execute("SELECT * FROM profile WHERE id=1").fetchone()
-    if p is None:
-        raise LookupError("no profile imported")
-    test_date = date.fromisoformat(p["test_date"])
-    system, user = build_plan_prompt(p["raw_markdown"], today, test_date)
-    violations: list[str] = []
-    for attempt in range(2):
-        prompt = user if not violations else user + "\n\nYour previous plan violated these rules; fix them and return the full JSON again:\n- " + "\n- ".join(violations[:20])
-        try:
-            plan = client.complete_json(system, prompt, PLAN_TOOL, on_progress=on_progress)
-            violations = validate_plan(plan, today, test_date)
-        except ValueError as e:
-            plan, violations = {}, [f"output was not valid JSON: {e}"]
-        if not violations:
-            plan.setdefault("generated_for", today.isoformat())
-            plan_store.save_active(conn, plan)
-            conn.execute("UPDATE coach_report SET superseded=1 WHERE accepted=0")
-            conn.commit()
-            return plan
-    raise PlanInvalid(violations)

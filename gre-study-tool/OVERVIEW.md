@@ -53,6 +53,15 @@ The generator is instructed to schedule official or established prep material (E
 | 06 | Schedule UI: calendar and daily-session views filled from the plan | Implemented |
 | 07 | Weekly coaching: AI reads logged data, interprets trends, proposes plan changes | Implemented |
 | 08 | Plan generation progress: background job, live progress, on-page errors | Implemented |
+| 09 | Fast plan generation: code builds the calendar, parallel per-week model calls | Implemented |
+| 10 | Interactive schedule: month calendar, today card, action cards with done-when checklist | Implemented |
+| 11 | Time-boxed plan: block minutes, derived question counts, code-added review and log blocks | Implemented |
+| 12 | Plan adjustments: record what you actually did, replan the rest from tomorrow or today | Implemented |
+| 13 | Database reset: backup first, then clear logs or everything | Implemented |
+| 14 | Work log: quick practice sets, per-topic results, recent-work feed | Implemented |
+| 15 | Smart import: screenshots and notes become structured sets with evidence kept | Implemented |
+| 16 | PDF import and AI usage: one PDF of graded work, per-call usage and cost estimate | Implemented |
+| 17 | Topic classification: classify every question, never a catch-all topic, earlier analysis as context | Implemented |
 
 ## Metrics the App Tracks
 

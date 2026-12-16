@@ -15,8 +15,8 @@ Data lives in `gre-study-tool/data/gre.db` (gitignored; override with `GRE_DATA_
 ## First-day flow
 
 1. Open the app and upload your profile on `/profile` (format below).
-2. Open `/schedule` and press **Generate my plan**; it runs in the background with a progress bar and takes a few minutes.
-3. Each day: mark the session done on the dashboard or schedule, log timed sets and errors on `/log`.
+2. Open `/schedule` (an interactive calendar: pick a day, work the cards, tick each finish line) and press **Generate my plan**; it runs in the background with a step counter and usually takes under a minute.
+3. Each day: mark the session done (or, if you did something else, open the day and use **I did something different**, then **Replan from tomorrow**) on the dashboard or schedule, log timed sets and errors on `/log`.
 4. Each Sunday: open `/coach`, press **Run weekly review**, read the verdict, and accept the proposed next week.
 
 ## Profile format
@@ -28,7 +28,7 @@ Data lives in `gre-study-tool/data/gre.db` (gitignored; override with `GRE_DATA_
 | Baseline | A heading containing `Baseline` and a month and year, then `Verbal 156, Quant 160, Analytical Writing 4.0` |
 | Optional section counts | `Quant section 1: 9/12 correct` (add `2 questions left unanswered` for blanks) |
 
-Everything else in the file (schedule, constraints, goals) is passed to the plan generator as context.
+Everything else in the file (schedule, constraints, goals) is passed to the plan generator as context, so keep it short: fewer tokens means a faster plan. Start from [`examples/profile.example.md`](./examples/profile.example.md).
 
 ## Coaching loop
 
@@ -43,10 +43,21 @@ gre-study-tool/
 ├── OVERVIEW.md   # High-level project overview (specs hold the details)
 ├── AGENTS.md     # Agent rules and commands (CLAUDE.md imports it)
 ├── app/          # FastAPI app: profile, entry, metrics, trophies, ai, coach, templates
+├── examples/     # profile.example.md: a trimmed starter profile
 ├── tests/        # pytest suite (offline; AI is faked)
-├── specs/        # SDD specs 01-07
+├── specs/        # SDD specs 01-17
 └── notes/
 ```
+
+## Logging work
+
+- **Quick practice set** (`/log`): date, section, topic, source (for example "Official Guide Quant, Set 3"), correct of total, minutes, and misses by cause. Ten seconds per set.
+- **Smart import**: upload screenshots (or one PDF of up to 30 pages) of graded sets and/or paste notes or a score table. The AI extracts sets, per-topic counts, misses by cause, and insights; you review and edit, then save. Originals are kept under `data/uploads/` and shown in the feed. Insights flow into weekly coaching and replans. Needs `ANTHROPIC_API_KEY`.
+- The feed under the forms shows every entry with score, percent, pace, topics, and errors, and lets you delete one.
+
+## Resetting
+
+`uv run gre-tool reset` (logged work only; keeps profile and plan) or `uv run gre-tool reset --scope all`. Both write a backup to `data/backups/` first. The Profile page has the same two options behind a typed `RESET` confirmation.
 
 ## Development
 
@@ -60,3 +71,9 @@ uv run pytest      # offline test suite
 | :--- | :--- |
 | `2026-12-16` | Implemented Specs 01-07: foundation and profile import, data entry, dashboard, trophies and XP, AI plan generation, schedule view, weekly AI coaching. |
 | `2026-12-16` | Spec 08: plan generation runs as a background job with live progress and on-page errors. |
+| `2026-12-16` | Spec 09: faster generation (code builds the calendar, parallel per-week calls) and a trimmed example profile. |
+| `2026-12-16` | Spec 10: interactive month calendar with a today card and modular action cards with done-when checklists. |
+| `2026-12-16` | Spec 11: time-boxed blocks (minutes in, question counts derived), code-added error review and log blocks, sums enforced. |
+| `2026-12-16` | Spec 16: Smart Import accepts a PDF (10 MB, 30 pages); every AI call is metered and the Profile page shows an estimated cost. |
+| `2026-12-16` | Spec 13-15: database reset with backup; quick practice-set logging with a recent-work feed and per-topic results; smart import of screenshots and notes with evidence kept. |
+| `2026-12-16` | Spec 12: record what you actually did or skipped on a day and replan from tomorrow or today; past days are preserved. |
