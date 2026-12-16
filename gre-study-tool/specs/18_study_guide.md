@@ -68,6 +68,7 @@ flowchart LR
 | `REQ-02` | Reject shallow causes | Surface reasons give no rule | Cause text such as "added wrong" or "careless" fails validation with one retry |
 | `REQ-03` | Reuse existing patterns | Counts reveal repeats | Existing pattern names are sent with the request |
 | `REQ-04` | Store lessons verbatim | The learner's words win | Lessons saved as entries of kind lesson |
+| `REQ-09` | Capture lessons written inside the uploads | Learners annotate their PDFs | `lessons_found` returned verbatim and stored as lesson entries |
 | `REQ-05` | Rebuild the sheet every run | Sheet stays consistent | Stored sheet versions; latest shown |
 | `REQ-06` | Show and download the sheet | Test-day use | Guide page (print stylesheet) and markdown download |
 | `REQ-07` | Delete an entry, rebuild without input | Fix wrong analysis | Delete route; analyze with empty input rebuilds from stored entries |
@@ -138,4 +139,5 @@ flowchart LR
 | `TC-008` (`REQ-07`) | No input, no entries | 422 with guidance; nothing stored |
 | `TC-009` (`REQ-08`) | Run completes | Usage recorded as `submit_guide` |
 | `TC-010` (`REQ-01`) | Skill drift | Vendored skill equals the AI playground copy when both exist |
+| `TC-012` (`REQ-09`) | Model returns `lessons_found` | Stored as lesson entries, same wording |
 | `TC-011` (`REQ-01`) | Missing key | 503 on the coach tab, nothing stored |

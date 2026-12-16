@@ -89,3 +89,8 @@ def test_missing_key(client, conn):  # TC-011
     client.app.state.ai_client = boom
     r = client.post("/coach/guide", data={"lessons": "x"})
     assert r.status_code == 503 and conn.execute("SELECT COUNT(*) FROM guide_entry").fetchone()[0] == 0
+
+
+def test_lessons_found_in_pdf(client, conn):  # TC-012
+    run(client, FakeAI({**out(GOOD), "lessons_found": ["Plug in numbers first"]}), lessons="Read the unit")
+    assert [r[0] for r in conn.execute("SELECT lesson FROM guide_entry WHERE kind='lesson' ORDER BY id")] == ["Read the unit", "Plug in numbers first"]

@@ -17,13 +17,14 @@ GUIDE_TOOL = {"name": "submit_guide", "description": "Submit root-cause entries 
                       "question_ref": S, "topic": {"type": "string", "enum": [*entry.TOPICS, ""]}, "what_happened": S, "deep_cause": S,
                       "pattern": S, "trigger": S, "rule": S},
                       "required": ["question_ref", "topic", "what_happened", "deep_cause", "pattern", "trigger", "rule"]}},
+                  "lessons_found": {"type": "array", "items": S, "description": "lessons the learner wrote inside the documents, verbatim"},
                   "sheet": {"type": "object", "properties": {
                       "top_rules": {"type": "array", "items": S}, "before_each_question": {"type": "array", "items": S},
                       "by_pattern": {"type": "array", "items": {"type": "object", "properties": {
                           "pattern": S, "trigger": S, "rule": S, "example": S}, "required": ["pattern", "trigger", "rule", "example"]}},
                       "formulas": {"type": "array", "items": S}, "pacing": {"type": "array", "items": S}},
                       "required": ["top_rules", "before_each_question", "by_pattern", "formulas", "pacing"]}},
-                  "required": ["entries", "sheet"]}}
+                  "required": ["entries", "lessons_found", "sheet"]}}
 
 
 class GuideError(Exception):
@@ -38,7 +39,7 @@ def skill_text() -> str:
 
 def system_prompt() -> str:
     return (skill_text() + "\n\nYou are running inside the study app. Analyze only questions the learner got wrong or guessed; use the supplied topic list; "
-            "reuse existing pattern names exactly when they fit. Return `entries` for the new analysis only (not lessons) and the full rebuilt `sheet`.")
+            "reuse existing pattern names exactly when they fit. Return `entries` for the new analysis only, plus `lessons_found` (lessons written in the documents, verbatim) and the full rebuilt `sheet`.")
 
 
 def stored(conn: sqlite3.Connection) -> list[dict]:
@@ -115,7 +116,7 @@ def analyze(conn: sqlite3.Connection, client, lessons: str, files: list[bytes]) 
         for e in out["entries"]:
             conn.execute("INSERT INTO guide_entry (created_at,kind,question_ref,topic,what_happened,deep_cause,pattern,trigger,rule) VALUES (?,?,?,?,?,?,?,?,?)",
                          (now, "mistake", e["question_ref"], e.get("topic") or None, e["what_happened"], e["deep_cause"], e["pattern"].strip().lower(), e["trigger"], e["rule"]))
-        for line in (x.strip() for x in lessons.splitlines()):
+        for line in (x.strip() for x in [*lessons.splitlines(), *out.get("lessons_found", [])]):
             if line:
                 conn.execute("INSERT INTO guide_entry (created_at,kind,lesson) VALUES (?,?,?)", (now, "lesson", line))
         cur = conn.execute("INSERT INTO guide_sheet (created_at, body) VALUES (?,?)", (now, json.dumps(out["sheet"])))
