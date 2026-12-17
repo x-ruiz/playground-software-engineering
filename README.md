@@ -7,8 +7,7 @@ Incubator monorepo for prototyping applications and software design ideas before
 ```text
 playground-software-engineering/
 ├── .gitignore
-├── README.md
-└── gre-study-tool/    # GRE study tool (incubating)
+└── README.md
 ```
 
 New projects start as self-contained top-level directories (with their own `README.md`, `specs/`, and path-scoped `.github/workflows/`).
@@ -17,7 +16,13 @@ New projects start as self-contained top-level directories (with their own `READ
 
 | Project | What it is | Status |
 | :--- | :--- | :--- |
-| [`gre-study-tool`](./gre-study-tool/README.md) | GRE study tool with a frontend UI for displaying study content. | Scaffold |
+| _None incubating_ | New projects start as top-level directories. | |
+
+## Graduated Projects
+
+| Project | Now lives in |
+| :--- | :--- |
+| GRE study tool (`gre-study-tool`) | [`project-gre-compass`](https://github.com/x-ruiz/project-gre-compass) (full history preserved) |
 
 ## Graduation Convention
 
